@@ -9,7 +9,6 @@ creator's own uploaded footage -- so there's less visual continuity with the
 source video than a true image-to-video model would give, in exchange for
 being completely free and never rate-limited by a credit balance.
 """
-import subprocess
 import time
 import urllib.parse
 from pathlib import Path
@@ -17,7 +16,7 @@ from pathlib import Path
 import httpx
 
 from app.config import settings
-from app.pipeline.analyze_video import FFMPEG_EXE
+from app.pipeline.analyze_video import FFMPEG_EXE, run_ffmpeg
 
 POLLINATIONS_URL = "https://image.pollinations.ai/prompt/{prompt}"
 
@@ -53,37 +52,29 @@ def image_to_clip(image_path: Path, out_path: Path, duration: int, width: int, h
     total_frames = duration * fps
     upscale_w, upscale_h = width * 2, height * 2
     zoompan = f"zoompan=z='min(zoom+0.0018,1.3)':d={total_frames}:s={width}x{height}:fps={fps}"
-    subprocess.run(
-        [
-            FFMPEG_EXE, "-y", "-loop", "1", "-i", str(image_path),
-            "-vf", f"scale={upscale_w}:{upscale_h}:force_original_aspect_ratio=increase,"
-                   f"crop={upscale_w}:{upscale_h},{zoompan}",
-            "-t", str(duration),
-            "-pix_fmt", "yuv420p",
-            str(out_path),
-        ],
-        capture_output=True,
-        check=True,
-    )
+    run_ffmpeg([
+        FFMPEG_EXE, "-y", "-loop", "1", "-i", str(image_path),
+        "-vf", f"scale={upscale_w}:{upscale_h}:force_original_aspect_ratio=increase,"
+               f"crop={upscale_w}:{upscale_h},{zoompan}",
+        "-t", str(duration),
+        "-pix_fmt", "yuv420p",
+        str(out_path),
+    ])
     return out_path
 
 
 def _mock_generate_clip(prompt_text: str, out_path: Path, duration: int, width: int, height: int) -> Path:
     """Fully offline placeholder clip (no network calls at all) for fast pipeline smoke tests."""
     safe_text = prompt_text.replace("'", "").replace(":", "-")[:80]
-    subprocess.run(
-        [
-            FFMPEG_EXE, "-y",
-            "-f", "lavfi",
-            "-i", f"color=c=0x334455:s={width}x{height}:d={duration}",
-            "-vf", f"drawtext=text='{safe_text}':fontcolor=white:fontsize=36:"
-                   f"x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.5:boxborderw=10",
-            "-pix_fmt", "yuv420p",
-            str(out_path),
-        ],
-        capture_output=True,
-        check=True,
-    )
+    run_ffmpeg([
+        FFMPEG_EXE, "-y",
+        "-f", "lavfi",
+        "-i", f"color=c=0x334455:s={width}x{height}:d={duration}",
+        "-vf", f"drawtext=text='{safe_text}':fontcolor=white:fontsize=36:"
+               f"x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.5:boxborderw=10",
+        "-pix_fmt", "yuv420p",
+        str(out_path),
+    ])
     return out_path
 
 

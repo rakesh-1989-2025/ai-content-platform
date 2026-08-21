@@ -27,6 +27,15 @@ def _get_whisper_model():
     return _whisper_model
 
 
+def run_ffmpeg(cmd: list[str]) -> None:
+    """Runs an ffmpeg command, raising with the actual ffmpeg stderr on failure
+    instead of just an exit code (which subprocess.CalledProcessError alone won't show)."""
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        tail = "\n".join((result.stderr or "").strip().splitlines()[-20:])
+        raise RuntimeError(f"ffmpeg failed (exit {result.returncode}):\n{tail}")
+
+
 def probe_duration_seconds(video_path: Path) -> float:
     proc = subprocess.run(
         [FFMPEG_EXE, "-i", str(video_path)],
@@ -41,30 +50,22 @@ def probe_duration_seconds(video_path: Path) -> float:
 
 
 def extract_audio(video_path: Path, out_wav: Path) -> Path:
-    subprocess.run(
-        [
-            FFMPEG_EXE, "-y", "-i", str(video_path),
-            "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
-            str(out_wav),
-        ],
-        capture_output=True,
-        check=True,
-    )
+    run_ffmpeg([
+        FFMPEG_EXE, "-y", "-i", str(video_path),
+        "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
+        str(out_wav),
+    ])
     return out_wav
 
 
 def extract_thumbnail(video_path: Path, out_jpg: Path, at_seconds: float = 1.0) -> Path:
     duration = probe_duration_seconds(video_path)
     timestamp = min(at_seconds, max(duration - 0.1, 0.0)) if duration else at_seconds
-    subprocess.run(
-        [
-            FFMPEG_EXE, "-y", "-ss", f"{timestamp:.2f}", "-i", str(video_path),
-            "-frames:v", "1", "-q:v", "2",
-            str(out_jpg),
-        ],
-        capture_output=True,
-        check=True,
-    )
+    run_ffmpeg([
+        FFMPEG_EXE, "-y", "-ss", f"{timestamp:.2f}", "-i", str(video_path),
+        "-frames:v", "1", "-q:v", "2",
+        str(out_jpg),
+    ])
     return out_jpg
 
 

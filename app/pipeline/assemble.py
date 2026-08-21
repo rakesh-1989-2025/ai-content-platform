@@ -5,11 +5,10 @@ burn in timed captions -> mux voiceover as the audio track -> extract a thumbnai
 """
 import asyncio
 import math
-import subprocess
 from pathlib import Path
 
 from app.config import settings
-from app.pipeline.analyze_video import FFMPEG_EXE, probe_duration_seconds
+from app.pipeline.analyze_video import FFMPEG_EXE, probe_duration_seconds, run_ffmpeg
 
 _FONT_CANDIDATES = [
     "C:/Windows/Fonts/arialbd.ttf",
@@ -55,7 +54,7 @@ def concat_clips(clip_paths: list[Path], out_path: Path, width: int = 1080, heig
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
         str(out_path),
     ]
-    subprocess.run(cmd, capture_output=True, check=True)
+    run_ffmpeg(cmd)
     return out_path
 
 
@@ -69,9 +68,17 @@ def _escape_drawtext(text: str) -> str:
     )
 
 
+def _escape_filter_path(path: str) -> str:
+    """ffmpeg's filter option parser treats ':' as a key=value separator, so a
+    Windows absolute path's drive-letter colon (e.g. 'C:/Windows/...') has to be
+    escaped as two literal backslashes + colon -- confirmed empirically; a single
+    backslash is NOT enough and silently produces 'No option name near ...'."""
+    return path.replace(":", "\\\\:")
+
+
 def _build_caption_filter(caption_lines: list[dict]) -> str:
     font = _font_file()
-    font_arg = f"fontfile='{font}':" if font else ""
+    font_arg = f"fontfile={_escape_filter_path(font)}:" if font else ""
     parts = []
     for line in caption_lines:
         text = _escape_drawtext(str(line.get("text", "")))
@@ -112,18 +119,14 @@ def finalize_video(
         "-shortest",
         str(out_path),
     ]
-    subprocess.run(cmd, capture_output=True, check=True)
+    run_ffmpeg(cmd)
     return out_path
 
 
 def extract_final_thumbnail(final_video: Path, out_jpg: Path) -> Path:
-    subprocess.run(
-        [
-            FFMPEG_EXE, "-y", "-ss", "0.2", "-i", str(final_video),
-            "-frames:v", "1", "-q:v", "2",
-            str(out_jpg),
-        ],
-        capture_output=True,
-        check=True,
-    )
+    run_ffmpeg([
+        FFMPEG_EXE, "-y", "-ss", "0.2", "-i", str(final_video),
+        "-frames:v", "1", "-q:v", "2",
+        str(out_jpg),
+    ])
     return out_jpg
