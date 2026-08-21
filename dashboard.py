@@ -17,7 +17,16 @@ import streamlit as st
 from app import jobs
 from app.config import UPLOADS_DIR, settings
 from app.pipeline.runner import run_pipeline
+from app.pipeline.trends import fetch_trending_topics
 from app.storage.calendar import list_entries
+
+GEO_OPTIONS = {
+    "India": "IN",
+    "United States": "US",
+    "United Kingdom": "GB",
+    "Canada": "CA",
+    "Australia": "AU",
+}
 
 st.set_page_config(page_title="Content Automation Dashboard", page_icon="🎬", layout="wide")
 st.title("🎬 Content Automation Dashboard — Instagram")
@@ -34,9 +43,52 @@ if settings.mock_video_gen or settings.skip_publish:
         flags.append("SKIP_PUBLISH (won't actually post to Instagram)")
     st.info("Safety switches currently ON: " + " · ".join(flags) + " — edit `.env` to turn off.")
 
+st.subheader("🔥 Find a trending topic")
+st.caption("Pulls real, currently-trending searches from Google Trends (free, no key) — pick one to use below.")
+
+geo_col, fetch_col = st.columns([2, 1])
+with geo_col:
+    geo_label = st.selectbox("Region", list(GEO_OPTIONS.keys()), index=0)
+with fetch_col:
+    st.markdown("<div style='height:1.85rem'></div>", unsafe_allow_html=True)
+    fetch_clicked = st.button("Fetch trending topics", use_container_width=True)
+
+if fetch_clicked:
+    with st.spinner(f"Fetching live trends for {geo_label}..."):
+        try:
+            st.session_state["trending_topics"] = fetch_trending_topics(geo=GEO_OPTIONS[geo_label])
+        except Exception as exc:
+            st.session_state["trending_topics"] = []
+            st.error(f"Couldn't fetch trending topics: {exc}")
+
+trending_topics = st.session_state.get("trending_topics", [])
+if trending_topics:
+    labels = [
+        t.title + (f"  ·  {t.approx_traffic} searches" if t.approx_traffic else "")
+        for t in trending_topics
+    ]
+    picked_idx = st.radio(
+        "Live trending topics right now",
+        options=range(len(trending_topics)),
+        format_func=lambda i: labels[i],
+        key="trend_radio",
+    )
+    picked = trending_topics[picked_idx]
+    if picked.news_titles:
+        st.caption("In the news: " + " · ".join(picked.news_titles[:2]))
+    if st.button("Use this trend as my topic ↓", type="secondary"):
+        st.session_state["topic_input"] = picked.title
+        st.rerun()
+
+st.divider()
+
 with st.form("generate_form", clear_on_submit=False):
     uploaded = st.file_uploader("Upload your source video", type=["mp4", "mov", "m4v", "webm"])
-    topic = st.text_input("Current trending topic / angle", placeholder="e.g. quiet luxury vs loud budgeting")
+    topic = st.text_input(
+        "Current trending topic / angle",
+        key="topic_input",
+        placeholder="e.g. quiet luxury vs loud budgeting, or fetch one above",
+    )
     voice_notes = st.text_area(
         "Extra tone/voice notes (optional)",
         placeholder="e.g. keep it upbeat, use my catchphrase 'no cap'",
