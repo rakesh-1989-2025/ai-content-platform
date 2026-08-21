@@ -101,7 +101,9 @@ if submitted:
     else:
         suffix = Path(uploaded.name).suffix or ".mp4"
         dest = UPLOADS_DIR / f"{uuid.uuid4().hex[:12]}{suffix}"
-        dest.write_bytes(uploaded.getvalue())
+        with open(dest, "wb") as f:
+            while chunk := uploaded.read(8 * 1024 * 1024):
+                f.write(chunk)
 
         job_id = jobs.create_job()
         thread = threading.Thread(

@@ -9,6 +9,7 @@ creator's own uploaded footage -- so there's less visual continuity with the
 source video than a true image-to-video model would give, in exchange for
 being completely free and never rate-limited by a credit balance.
 """
+import gc
 import time
 import urllib.parse
 from pathlib import Path
@@ -47,17 +48,25 @@ def generate_image(prompt: str, width: int, height: int, seed: int, out_path: Pa
     raise RuntimeError(f"Pollinations image generation failed after retries: {last_error}")
 
 
+MAX_ZOOM = 1.3
+
+
 def image_to_clip(image_path: Path, out_path: Path, duration: int, width: int, height: int, fps: int = 25) -> Path:
     """Turns a still image into a short clip with a slow zoom/pan (Ken Burns effect)."""
     total_frames = duration * fps
-    upscale_w, upscale_h = width * 2, height * 2
-    zoompan = f"zoompan=z='min(zoom+0.0018,1.3)':d={total_frames}:s={width}x{height}:fps={fps}"
+    # Upscale just past MAX_ZOOM (not a flat 2x) -- zoompan never zooms further than
+    # that, so any extra headroom is wasted pixels the zoompan filter still has to
+    # buffer per frame. On a memory-constrained host (e.g. Render's 512MB tier) the
+    # old flat 2x upscale was a major contributor to OOM kills during this step.
+    upscale_w, upscale_h = int(width * MAX_ZOOM * 1.02), int(height * MAX_ZOOM * 1.02)
+    zoompan = f"zoompan=z='min(zoom+0.0018,{MAX_ZOOM})':d={total_frames}:s={width}x{height}:fps={fps}"
     run_ffmpeg([
         FFMPEG_EXE, "-y", "-loop", "1", "-i", str(image_path),
         "-vf", f"scale={upscale_w}:{upscale_h}:force_original_aspect_ratio=increase,"
                f"crop={upscale_w}:{upscale_h},{zoompan}",
         "-t", str(duration),
         "-pix_fmt", "yuv420p",
+        "-threads", "1",
         str(out_path),
     ])
     return out_path
@@ -91,9 +100,12 @@ def generate_segments(thumbnail_path: Path, segment_prompts: list[str], out_dir:
         return clip_paths
 
     for i, prompt in enumerate(segment_prompts):
+        print(f"Segment {i} started", flush=True)
         image_path = out_dir / f"segment_{i:02d}_source.jpg"
         clip_path = out_dir / f"segment_{i:02d}.mp4"
         generate_image(prompt, width, height, seed=1000 + i, out_path=image_path)
         image_to_clip(image_path, clip_path, settings.segment_duration, width, height)
         clip_paths.append(clip_path)
+        gc.collect()
+        print(f"Segment {i} completed", flush=True)
     return clip_paths

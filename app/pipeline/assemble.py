@@ -34,7 +34,10 @@ def generate_voiceover(text: str, out_mp3: Path) -> Path:
     return out_mp3
 
 
-def concat_clips(clip_paths: list[Path], out_path: Path, width: int = 1080, height: int = 1920, fps: int = 30) -> Path:
+def concat_clips(clip_paths: list[Path], out_path: Path, width: int | None = None, height: int | None = None, fps: int = 25) -> Path:
+    if width is None or height is None:
+        ratio_w, ratio_h = settings.video_ratio.split(":")
+        width, height = int(ratio_w), int(ratio_h)
     inputs: list[str] = []
     for clip in clip_paths:
         inputs += ["-i", str(clip)]
@@ -52,6 +55,7 @@ def concat_clips(clip_paths: list[Path], out_path: Path, width: int = 1080, heig
         "-filter_complex", filter_complex,
         "-map", "[outv]",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-threads", "1",
         str(out_path),
     ]
     run_ffmpeg(cmd)
@@ -117,6 +121,7 @@ def finalize_video(
         "-t", f"{target_duration:.2f}",
         "-c:v", "libx264", "-c:a", "aac", "-pix_fmt", "yuv420p",
         "-shortest",
+        "-threads", "1",
         str(out_path),
     ]
     run_ffmpeg(cmd)
