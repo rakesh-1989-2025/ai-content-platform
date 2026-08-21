@@ -4,6 +4,8 @@ Used so the AI can "watch" the user's uploaded clip: the transcript gives it the
 user's speaking voice/tone, and the thumbnail becomes the seed image handed to
 the AI video generation step so the new video keeps a visual link to the original.
 """
+import gc
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -15,16 +17,13 @@ FFMPEG_EXE = imageio_ffmpeg.get_ffmpeg_exe()
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)")
 
-_whisper_model = None
+WHISPER_MODEL_SIZE = os.getenv("WHISPER_MODEL_SIZE", "base")
 
 
-def _get_whisper_model():
-    global _whisper_model
-    if _whisper_model is None:
-        from faster_whisper import WhisperModel
+def _load_whisper_model():
+    from faster_whisper import WhisperModel
 
-        _whisper_model = WhisperModel("base", device="cpu", compute_type="int8")
-    return _whisper_model
+    return WhisperModel(WHISPER_MODEL_SIZE, device="cpu", compute_type="int8")
 
 
 def run_ffmpeg(cmd: list[str]) -> None:
@@ -70,9 +69,20 @@ def extract_thumbnail(video_path: Path, out_jpg: Path, at_seconds: float = 1.0) 
 
 
 def transcribe(audio_wav: Path) -> str:
-    model = _get_whisper_model()
-    segments, _info = model.transcribe(str(audio_wav), beam_size=5)
-    return " ".join(seg.text.strip() for seg in segments).strip()
+    """Loads the Whisper model, transcribes, then frees it immediately.
+
+    Kept non-persistent (rather than cached globally) because the pipeline's
+    next steps (image generation + ffmpeg encoding) are the memory peak of the
+    whole run, and holding a loaded model through that peak is what pushed a
+    512MB Render instance into an OOM kill in practice.
+    """
+    model = _load_whisper_model()
+    try:
+        segments, _info = model.transcribe(str(audio_wav), beam_size=5)
+        return " ".join(seg.text.strip() for seg in segments).strip()
+    finally:
+        del model
+        gc.collect()
 
 
 @dataclass

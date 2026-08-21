@@ -39,6 +39,17 @@ Copy `.env.example` to `.env` if you don't already have one, then fill in:
 Video generation needs **no key at all** — it calls Pollinations.ai's free,
 unlimited Flux image endpoint directly.
 
+`WHISPER_MODEL_SIZE` (optional, default `base`) controls the faster-whisper
+model used for transcription. On a memory-constrained host (e.g. Render's
+free/starter 512MB web service tier), set this to `tiny` — the model is now
+loaded, used, and released before the video-generation step runs (rather than
+kept resident for the whole process), but `base` alone can still be enough to
+tip a 512MB instance into an OOM kill once ffmpeg + image downloads for video
+segments start layering on top of it. An OOM kill on Render shows up as the
+logs stopping abruptly with no Python traceback, followed by a 502 from the
+proxy — if you see that, this is the first thing to try, together with
+bumping the instance size if `tiny` still isn't enough headroom.
+
 Two safety switches at the bottom of `.env`:
 
 - `MOCK_VIDEO_GEN=false` (default) — calls the real free Pollinations API for
