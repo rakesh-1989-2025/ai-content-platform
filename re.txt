@@ -1,0 +1,17 @@
+I want the entire content cycle for Instagram, Twitter, Facebook, and YouTube handled end-to-end through smart automation. Each week the automation will:
+
+• Spot emerging, niche-relevant trends using AI listening or data-mining tools
+• Draft short, hook-heavy scripts that read naturally and match my voice
+• Transform those scripts into eye-catching Reels, Shorts, and carousels—feel free to leverage tools such as ChatGPT, Midjourney, Canva, or similar generators, so long as the final cut looks and sounds human
+• Schedule and publish across all four platforms at optimal times, adding captions, hashtags, and thumbnail images that encourage interaction
+• Monitor basic analytics so we can adjust tone, topic, or format in the next batch
+* Tracks performance metrics to continuously improve future content.
+
+Acceptance criteria: the automation should be able to create a minimum of three polished videos and three complementary text/image posts go live on each platform every week, with a shared calendar and drive folder containing editable source files. Smooth, authentic storytelling is more important to me than raw volume, so any AI output must be revised until it feels conversational.
+
+If you excel at marrying AI efficiency with a human touch, this should be a straightforward ongoing collaboration.
+
+use llm as open router 
+for demo use just Instagram
+rest leasv 
+give me an option where i can uplaod my vedio so my ai app can watch nad genarete vedio on that new current trending topic 

@@ -1,0 +1,8 @@
+.env
+uploads/
+outputs/
+calendar.json
+__pycache__/
+*.pyc
+.venv/
+venv/

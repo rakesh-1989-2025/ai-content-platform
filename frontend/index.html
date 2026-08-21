@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Content Automation Demo</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.4; }
+  h1 { font-size: 1.4rem; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
+  form { display: flex; flex-direction: column; gap: 0.75rem; border: 1px solid #8884; border-radius: 8px; padding: 1rem; }
+  label { font-weight: 600; font-size: 0.9rem; }
+  input[type=text], textarea { width: 100%; padding: 0.5rem; box-sizing: border-box; font: inherit; }
+  textarea { min-height: 4rem; }
+  button { padding: 0.6rem 1.2rem; font: inherit; cursor: pointer; }
+  #log { background: #111; color: #0f0; font-family: ui-monospace, monospace; font-size: 0.85rem;
+         padding: 1rem; border-radius: 8px; min-height: 6rem; max-height: 20rem; overflow-y: auto; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; font-size: 0.9rem; }
+  th, td { border: 1px solid #8884; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+  .status-published { color: #2a2; font-weight: 600; }
+  .status-failed { color: #c33; font-weight: 600; }
+  video { max-width: 220px; }
+</style>
+</head>
+<body>
+  <h1>Content Automation Demo &mdash; Instagram</h1>
+  <p>Upload one of your own clips, type this week's trending topic, and the pipeline will
+     watch your video, write a new hook-heavy script in your voice, generate AI video
+     segments (free AI image generation + Ken Burns motion), add narration + captions, and publish the finished Reel to Instagram.</p>
+
+  <form id="pipeline-form">
+    <div>
+      <label for="video">Upload your source video</label><br/>
+      <input type="file" id="video" name="video" accept="video/*" required />
+    </div>
+    <div>
+      <label for="topic">Current trending topic / angle</label>
+      <input type="text" id="topic" name="topic" placeholder="e.g. 'quiet luxury vs loud budgeting'" required />
+    </div>
+    <div>
+      <label for="voice_notes">Extra tone/voice notes (optional)</label>
+      <textarea id="voice_notes" name="voice_notes" placeholder="e.g. keep it upbeat, use my catchphrase 'no cap'"></textarea>
+    </div>
+    <button type="submit">Generate &amp; Publish to Instagram</button>
+  </form>
+
+  <h2>Pipeline log</h2>
+  <div id="log">Idle.</div>
+
+  <h2>Shared calendar</h2>
+  <button id="refresh-calendar">Refresh</button>
+  <table id="calendar-table">
+    <thead>
+      <tr><th>Platform</th><th>Topic</th><th>Status</th><th>Scheduled</th><th>Preview</th><th>Instagram</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+<script>
+const form = document.getElementById('pipeline-form');
+const logEl = document.getElementById('log');
+let pollTimer = null;
+
+function appendLog(lines) {
+  logEl.textContent = lines.join('\n') || 'Idle.';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+async function loadCalendar() {
+  const res = await fetch('/api/calendar');
+  const entries = await res.json();
+  const tbody = document.querySelector('#calendar-table tbody');
+  tbody.innerHTML = '';
+  entries.slice().reverse().forEach(e => {
+    const tr = document.createElement('tr');
+    const preview = e.files && e.files.final_video
+      ? `<video controls src="/outputs/${e.folder_rel}/final.mp4"></video>`
+      : '(pending)';
+    const ig = e.instagram && e.instagram.permalink
+      ? `<a href="${e.instagram.permalink}" target="_blank">view post</a>`
+      : '-';
+    tr.innerHTML = `
+      <td>${e.platform}</td>
+      <td>${e.topic}</td>
+      <td class="status-${e.status === 'published' ? 'published' : (e.status === 'failed' ? 'failed' : '')}">${e.status}</td>
+      <td>${e.scheduled_at || ''}</td>
+      <td>${preview}</td>
+      <td>${ig}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('refresh-calendar').addEventListener('click', loadCalendar);
+loadCalendar();
+
+form.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if (pollTimer) clearInterval(pollTimer);
+
+  const videoFile = document.getElementById('video').files[0];
+  const topic = document.getElementById('topic').value;
+  const voiceNotes = document.getElementById('voice_notes').value;
+  if (!videoFile) return;
+
+  appendLog(['Uploading video...']);
+
+  const uploadForm = new FormData();
+  uploadForm.append('file', videoFile);
+  const uploadRes = await fetch('/api/upload', { method: 'POST', body: uploadForm });
+  const uploadData = await uploadRes.json();
+  if (!uploadRes.ok) { appendLog(['Upload failed: ' + JSON.stringify(uploadData)]); return; }
+
+  const genForm = new FormData();
+  genForm.append('video_id', uploadData.video_id);
+  genForm.append('topic', topic);
+  genForm.append('voice_notes', voiceNotes);
+  genForm.append('platform', 'instagram');
+
+  const genRes = await fetch('/api/generate', { method: 'POST', body: genForm });
+  const genData = await genRes.json();
+  if (!genRes.ok) { appendLog(['Failed to start pipeline: ' + JSON.stringify(genData)]); return; }
+
+  const jobId = genData.job_id;
+  pollTimer = setInterval(async () => {
+    const statusRes = await fetch(`/api/status/${jobId}`);
+    const statusData = await statusRes.json();
+    appendLog(statusData.logs || []);
+    if (statusData.status === 'done' || statusData.status === 'error') {
+      clearInterval(pollTimer);
+      loadCalendar();
+    }
+  }, 2000);
+});
+</script>
+</body>
+</html>
